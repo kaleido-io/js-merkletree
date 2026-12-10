@@ -1,6 +1,6 @@
 import { Data } from '../entry/data';
 import { Hash, ZERO_HASH, hashElems, HashAlgorithm } from '../hash/hash';
-import { checkBigIntInField } from '../utils';
+import { bytes2BinaryString, swapEndianness } from '../utils';
 
 import { ElemBytes } from './elemBytes';
 
@@ -35,14 +35,14 @@ export class Entry {
 
   async hIndex(): Promise<Hash> {
     if (this._hIndex === ZERO_HASH) {
-      return hashElems(elemBytesToBigInts(this.index), this._algo);
+      return hashElems(elemBytesToUncheckedBigInts(this.index), this._algo);
     }
     return this._hIndex;
   }
 
   async hValue(): Promise<Hash> {
     if (this._hValue === ZERO_HASH) {
-      return hashElems(elemBytesToBigInts(this.value), this._algo);
+      return hashElems(elemBytesToUncheckedBigInts(this.value), this._algo);
     }
     return this._hValue;
   }
@@ -76,8 +76,14 @@ export const elemBytesToBigInts = (es: Array<ElemBytes>): Array<bigint> => {
   return bigInts;
 };
 
+// without the check that ElemBytes.bigInt makes against the BN254 scalar field:
+// the range depends on the hash algorithm of the entry
+const elemBytesToUncheckedBigInts = (es: Array<ElemBytes>): Array<bigint> => {
+  return es.map((e) => BigInt(bytes2BinaryString(swapEndianness(e.value))));
+};
+
 export const checkEntryInField = (e: Entry): boolean => {
-  const bigInts = elemBytesToBigInts(e.data.value);
+  const bigInts = elemBytesToUncheckedBigInts(e.data.value);
   let flag = true;
 
   bigInts.forEach((b) => {

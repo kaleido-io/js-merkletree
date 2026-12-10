@@ -1,10 +1,9 @@
-import { HASH_BYTES_LENGTH } from '../../constants';
+import { HASH_BYTES_LENGTH, FIELD_SIZE } from '../../constants';
 import {
   bytesEqual,
   swapEndianness,
   bytes2Hex,
   bytes2BinaryString,
-  checkBigIntInField,
   bigIntToUINT8Array
 } from '../utils';
 import { Bytes, IHash, Siblings } from '../../types';
@@ -12,24 +11,88 @@ import { Hex, poseidon } from '@iden3/js-crypto';
 import { keccak256 } from '@ethersproject/keccak256';
 import { AbiCoder } from '@ethersproject/abi';
 
+/**
+ * The hash function of a tree, and the range of the values it takes.
+ *
+ * Poseidon (over the scalar field of BN254) and Keccak256 are built in. For any
+ * other hash, such as Poseidon over the scalar field of another curve, use
+ * {@link HashAlgorithm.custom}.
+ */
+export type HashFunction = (elems: Array<bigint>) => bigint;
+
+const CUSTOM_ALGO = -1;
+const UINT256_MAX = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF');
+
 export class HashAlgorithm {
   static Poseidon: HashAlgorithm = new HashAlgorithm(0);
   static Keccak256: HashAlgorithm = new HashAlgorithm(1);
 
   private _algo: number;
+  private _hash?: HashFunction;
+  private _fieldSize?: bigint;
+
   constructor(_algo: number) {
     this._algo = _algo;
   }
 
-  checkEntryInField(entry: bigint): boolean {
+  /**
+   * A hash function supplied by the caller.
+   *
+   * @param hash - hashes 2 elements (a middle node: left, right) and 3 elements
+   * (a leaf: key, value, 1), each below fieldSize, to a value below fieldSize.
+   * Entries added with addEntry also hash 4 elements.
+   * @param fieldSize - the values of the tree are in the range [0, fieldSize). It
+   * must fit in 32 bytes.
+   */
+  static custom(hash: HashFunction, fieldSize: bigint): HashAlgorithm {
+    if (fieldSize <= BigInt(0) || fieldSize > UINT256_MAX + BigInt(1)) {
+      throw new Error('The field size must be positive and fit in 32 bytes');
+    }
+    const algo = new HashAlgorithm(CUSTOM_ALGO);
+    algo._hash = hash;
+    algo._fieldSize = fieldSize;
+    return algo;
+  }
+
+  /** The values of the tree are in the range [0, fieldSize) */
+  get fieldSize(): bigint {
     switch (this._algo) {
       case 0:
-        // Poseidon
-        return checkBigIntInField(entry);
+        return FIELD_SIZE;
       case 1:
-        // Keccak256
-        // no-op
-        return entry < BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF');
+        // kept as it was: the largest 256-bit value is not accepted
+        return UINT256_MAX;
+      case CUSTOM_ALGO:
+        return this._fieldSize as bigint;
+      default:
+        throw new Error(`Unsupported hash algorithm ${this._algo}`);
+    }
+  }
+
+  checkEntryInField(entry: bigint): boolean {
+    return entry >= BigInt(0) && entry < this.fieldSize;
+  }
+
+  hash(elems: Array<bigint>): Hash {
+    switch (this._algo) {
+      case 0:
+        return Hash.fromBigInt(poseidon.hash(elems));
+      case 1:
+        return Hash.fromString(
+          keccak256(
+            new AbiCoder().encode(
+              elems.map(() => 'uint256'),
+              elems
+            )
+          )
+        );
+      case CUSTOM_ALGO: {
+        const res = (this._hash as HashFunction)(elems);
+        if (!this.checkEntryInField(res)) {
+          throw new Error('The hash function returned a value outside the field');
+        }
+        return Hash.fromBigInt(res);
+      }
       default:
         throw new Error(`Unsupported hash algorithm ${this._algo}`);
     }
@@ -136,31 +199,11 @@ export const newHashFromString = (decimalString: string): Hash => {
 };
 
 export const hashElems = (e: Array<bigint>, algo: HashAlgorithm): Hash => {
-  switch (algo) {
-    case HashAlgorithm.Poseidon:
-      const hashBigInt = poseidon.hash(e);
-      return Hash.fromBigInt(hashBigInt);
-    case HashAlgorithm.Keccak256:
-      const hashString = keccak256(new AbiCoder().encode(e.map(p => 'uint256'), e));
-      return Hash.fromString(hashString);
-    default:
-      throw new Error(`Unsupported hash algorithm ${algo}`);
-  }
+  return algo.hash(e);
 };
 
 export const hashElemsKey = (k: bigint, e: Array<bigint>, algo: HashAlgorithm): Hash => {
-  switch (algo) {
-    case HashAlgorithm.Poseidon:
-      const hashBigInt = poseidon.hash([...e, k]);
-      return Hash.fromBigInt(hashBigInt);
-    case HashAlgorithm.Keccak256:
-      const params = [...e, k];
-      const encoded = new AbiCoder().encode(params.map(p => 'uint256'), [...e, k]);
-      const hashString = keccak256(encoded);
-      return Hash.fromString(hashString);
-    default:
-      throw new Error(`Unsupported hash algorithm ${algo}`);
-  }
+  return algo.hash([...e, k]);
 };
 
 export const circomSiblingsFromSiblings = (siblings: Siblings, levels: number): Siblings => {

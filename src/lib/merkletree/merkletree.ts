@@ -6,7 +6,6 @@ import { NODE_TYPE_EMPTY, NODE_TYPE_LEAF, NODE_TYPE_MIDDLE } from '../../constan
 import { NodeEmpty, NodeLeaf, NodeMiddle } from '../node/node';
 import { bytesEqual, getPath } from '../utils';
 import { NodeAux, Siblings } from '../../types/merkletree';
-import { checkBigIntInField } from '../utils/crypto';
 import { CircomProcessorProof, CircomVerifierProof } from './circom';
 import {
   ErrEntryIndexAlreadyExists,
@@ -47,6 +46,13 @@ export class Merkletree {
   async add(k: bigint, v: bigint): Promise<void> {
     if (!this._writable) {
       throw ErrNotWritable;
+    }
+
+    if (!this._algo.checkEntryInField(k)) {
+      throw 'key not inside the finite field';
+    }
+    if (!this._algo.checkEntryInField(v)) {
+      throw 'value not inside the finite field';
     }
 
     this._root = await this.root();
@@ -249,10 +255,10 @@ export class Merkletree {
       throw ErrNotWritable;
     }
 
-    if (!checkBigIntInField(k)) {
+    if (!this._algo.checkEntryInField(k)) {
       throw 'key not inside the finite field';
     }
-    if (!checkBigIntInField(v)) {
+    if (!this._algo.checkEntryInField(v)) {
       throw 'key not inside the finite field';
     }
 

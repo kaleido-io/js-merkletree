@@ -52,7 +52,17 @@ export class IndexedDBStorage implements ITreeStorage {
   async put(k: Bytes, n: Node): Promise<void> {
     const kBytes = new Uint8Array([...this._prefix, ...k]);
     const key = bytes2Hex(kBytes);
-    await set(key, n, this._store);
+    // only the data that get() reads: a node also holds its hash algorithm,
+    // which may have a function that cannot be stored
+    let record: { type: number; childL?: Hash; childR?: Hash; entry?: [Hash, Hash] } = {
+      type: n.type
+    };
+    if (n.type === NODE_TYPE_MIDDLE) {
+      record = { type: n.type, childL: (n as NodeMiddle).childL, childR: (n as NodeMiddle).childR };
+    } else if (n.type === NODE_TYPE_LEAF) {
+      record = { type: n.type, entry: (n as NodeLeaf).entry };
+    }
+    await set(key, record, this._store);
   }
 
   async getRoot(): Promise<Hash> {

@@ -68,6 +68,7 @@
     "@rollup/plugin-typescript": "^12.1.2",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.15.19",
+    "circomlibjs": "github:kaleido-io/circomlibjs#bls12-381",
     "esbuild": "^0.25.4",
     "fake-indexeddb": "^6.0.1",
     "madge": "^8.0.0",
