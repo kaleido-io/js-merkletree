@@ -47,6 +47,7 @@
   "scripts": {
     "build": "npm run clean && npm run build:node && npm run build:browser && npm run build:types",
     "build:node": "node ./scripts/node.js",
+    "prepare": "npm run build:node",
     "build:types": "tsc --declaration --emitDeclarationOnly",
     "build:esm": "tsc --outDir dist/node/esm  --declaration --declarationDir dist/types",
     "build:browser": "rollup -c scripts/browser.mjs",
